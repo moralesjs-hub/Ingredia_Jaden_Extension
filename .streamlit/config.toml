@@ -1,9 +1,9 @@
 [theme]
-primaryColor = "#1B4D3E"
-backgroundColor = "#FDFAEC"
-secondaryBackgroundColor = "#F0F5F0"
-textColor = "#1C2321"
-font = "sans serif"
+primaryColor = "#18392C"
+backgroundColor = "#F7F8F3"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#1C2923"
+font = "sans-serif"
 
 [server]
 # Cache static files aggressively so the browser skips round-trips on reload

@@ -26,6 +26,20 @@ def show() -> None:
     init_session_state()
     matcher = load_recipe_matcher()
 
+    st.markdown(
+        """
+        <div class="kitchen-hero">
+          <div>
+            <span class="eyebrow">FRIDGE TO TABLE</span>
+            <h1>What are we cooking?</h1>
+            <p>Scan a photo or choose ingredients, then we’ll find the best meal for your kitchen.</p>
+          </div>
+          <div class="hero-art" aria-hidden="true">🥬</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
     # ── Read settings once from session_state ─────────────────────────────
     confidence: float = st.session_state["confidence"]
     servings:   int   = int(st.session_state["servings"])
