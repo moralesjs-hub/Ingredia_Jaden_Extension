@@ -804,6 +804,284 @@ hr {
     margin: 0 !important;
     font-size: 0.95rem !important;
 }
+
+/* ═══════════════════════════════════════════════════════════════
+   MODERN PRODUCT SHELL OVERRIDES
+   ═══════════════════════════════════════════════════════════════ */
+@import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700;800&display=swap');
+
+.stApp {
+    background: #F7F8F3 !important;
+}
+
+html, body, [class*="css"] {
+    font-family: 'DM Sans', sans-serif !important;
+    color: #1C2923 !important;
+}
+
+.block-container {
+    max-width: 1320px !important;
+    padding-top: 0.25rem !important;
+    padding-left: 2.25rem !important;
+    padding-right: 2.25rem !important;
+}
+
+[data-testid="stSidebar"] {
+    background: #18392C !important;
+    border-right: 1px solid rgba(255,255,255,0.06) !important;
+    width: 238px !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stSidebarNav"] {
+    padding-top: 1.1rem !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stSidebarNavLink"] {
+    min-height: 48px !important;
+    margin: 0.18rem 0.75rem !important;
+    padding: 0.72rem 0.85rem !important;
+    border-radius: 12px !important;
+    font-size: 0.88rem !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] {
+    background: #F4C95D !important;
+    color: #18392C !important;
+    border-left: none !important;
+    box-shadow: 0 8px 22px rgba(12,36,26,0.16) !important;
+}
+
+[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] span,
+[data-testid="stSidebar"] [data-testid="stSidebarNavLink"][aria-current="page"] p {
+    color: #18392C !important;
+}
+
+h1, h2, h3,
+.ingredia-title,
+.kitchen-hero h1,
+.page-header h2 {
+    font-family: 'Manrope', sans-serif !important;
+}
+
+.ingredia-topbar {
+    height: 82px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 -0.25rem 1.25rem;
+    padding: 0 0.25rem;
+    border-bottom: 1px solid #E5E9DF;
+}
+
+.topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.topbar-mark {
+    width: 44px;
+    height: 44px;
+    border-radius: 14px;
+    display: grid;
+    place-items: center;
+    background: #E8F0E6;
+    overflow: hidden;
+}
+
+.topbar-mark img {
+    width: 38px;
+    height: 38px;
+    object-fit: contain;
+}
+
+.topbar-brand strong {
+    display: block;
+    color: #18392C;
+    font-family: 'Manrope', sans-serif;
+    font-size: 1.05rem;
+    line-height: 1.1;
+}
+
+.topbar-brand span {
+    display: block;
+    color: #7A837D;
+    font-size: 0.78rem;
+    margin-top: 4px;
+}
+
+.topbar-status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    color: #5E6962;
+    font-size: 0.78rem;
+    font-weight: 700;
+    background: #FFFFFF;
+    border: 1px solid #E5E9DF;
+    border-radius: 999px;
+    padding: 8px 12px;
+}
+
+.topbar-status span {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #68A77D;
+    box-shadow: 0 0 0 4px #EDF4EE;
+}
+
+.kitchen-hero {
+    min-height: 168px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    overflow: hidden;
+    margin: 0 0 1.35rem;
+    padding: 26px 34px;
+    border-radius: 22px;
+    background: #18392C;
+    color: #FFFFFF;
+    position: relative;
+}
+
+.kitchen-hero::after {
+    content: "";
+    position: absolute;
+    width: 260px;
+    height: 260px;
+    right: -70px;
+    top: -120px;
+    border-radius: 50%;
+    background: rgba(244,201,93,0.12);
+}
+
+.kitchen-hero .eyebrow {
+    color: #F4C95D;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+}
+
+.kitchen-hero h1 {
+    color: #FFFFFF !important;
+    font-size: 2.15rem !important;
+    margin: 6px 0 5px !important;
+}
+
+.kitchen-hero p {
+    color: #CBD8D1;
+    margin: 0;
+    font-size: 0.92rem;
+}
+
+.hero-art {
+    width: 106px;
+    height: 106px;
+    display: grid;
+    place-items: center;
+    font-size: 4.2rem;
+    background: #F4C95D;
+    border-radius: 50%;
+    transform: rotate(-8deg);
+    z-index: 1;
+    box-shadow: 0 16px 30px rgba(0,0,0,0.12);
+}
+
+div[data-testid="stVerticalBlock"] > div > div[data-testid="stContainer"] {
+    background: #FFFFFF !important;
+    border: 1px solid #E7EAE3 !important;
+    border-radius: 18px !important;
+    box-shadow: 0 8px 30px rgba(35,55,45,0.055) !important;
+    padding: 1.35rem !important;
+}
+
+div[data-testid="stExpander"] {
+    border: 1px solid #E4E8DF !important;
+    border-radius: 14px !important;
+    background: #FFFFFF !important;
+}
+
+div[data-testid="stExpander"] summary {
+    background: #FFFFFF !important;
+    color: #244936 !important;
+    padding: 1rem 1.1rem !important;
+}
+
+.stButton button,
+.stDownloadButton button {
+    border-radius: 10px !important;
+    min-height: 42px !important;
+    font-size: 0.86rem !important;
+}
+
+.stButton button[kind="primary"],
+div[data-testid="stFormSubmitButton"] button,
+.stDownloadButton button {
+    background: #18392C !important;
+    border: 1px solid #18392C !important;
+    box-shadow: 0 6px 14px rgba(24,57,44,0.12) !important;
+}
+
+.stButton button[kind="secondary"],
+.stButton button:not([kind="primary"]):not([kind="tertiary"]) {
+    background: #FFFFFF !important;
+    color: #18392C !important;
+    border: 1px solid #DDE4DA !important;
+}
+
+.stTextInput input,
+.stNumberInput input,
+[data-testid="stSelectbox"] [data-baseweb="select"],
+.stMultiSelect [data-baseweb="select"] {
+    border-radius: 10px !important;
+    border: 1px solid #DDE4DA !important;
+    background: #FFFFFF !important;
+}
+
+[data-testid="stFileUploader"] section {
+    background: #FAFBF7 !important;
+    border: 1.5px dashed #C9D5C7 !important;
+    border-radius: 14px !important;
+}
+
+div[role="radiogroup"] label {
+    background: #F1F4EE !important;
+    border: 1px solid #E1E6DD !important;
+    color: #536159 !important;
+}
+
+div[role="radiogroup"] label:has(input:checked) {
+    background: #18392C !important;
+    color: #FFFFFF !important;
+    border-color: #18392C !important;
+}
+
+.page-header {
+    background: #FFFFFF;
+    border: 1px solid #E7EAE3;
+    border-radius: 18px;
+    padding: 1.35rem 1.5rem;
+    margin: 0.5rem 0 1.25rem;
+}
+
+.page-header h2 {
+    font-size: 1.65rem !important;
+}
+
+.settings-section-header {
+    background: #FFFFFF;
+    border: 1px solid #E4E8DF;
+}
+
+.about-card {
+    background: #18392C;
+}
+
+.empty-state-card {
+    background: #FFFFFF;
+    border: 1px solid #E4E8DF;
+}
 </style>
 """
 
@@ -818,37 +1096,23 @@ def apply_custom_styles() -> None:
 # ---------------------------------------------------------------------------
 
 def render_header() -> None:
-    """Render the branded hero banner. Cached logo path check at module level."""
-    _logo_exists = LOGO_PATH.is_file()  # cheap; Path.is_file() is not cached but very fast
-    header_col1, header_col2 = st.columns([0.10, 0.90], gap="small")
-    with header_col1:
-        st.markdown('<div style="margin-top:65px">', unsafe_allow_html=True)
-        if _logo_exists:
-            st.image(str(LOGO_PATH), width=140)
-        else:
-            st.markdown('<span style="font-size:3rem">🥗</span>', unsafe_allow_html=True)
-        st.markdown("</div>", unsafe_allow_html=True)
-    with header_col2:
-        st.markdown(
-            """
-            <div style="padding:0 0 0.75rem 0;margin-top:50px">
-              <span style="
-                font-size:0.72rem;font-weight:700;text-transform:uppercase;
-                letter-spacing:0.11em;color:#1B4D3E;background:#E0F0E8;
-                padding:0.28rem 0.65rem;border-radius:5px;
-              ">Intelligence Engine</span>
-              <h1 class="ingredia-title" style="
-                margin-top:0.35rem;margin-bottom:0;
-                font-size:2.4rem!important;color:#143D29!important;
-                font-family:'Fredoka',sans-serif!important;
-              ">Ingredia</h1>
-              <p style="color:#3D5A4C;font-size:1rem;font-weight:500;margin-top:-0.1rem">
-                Automated pantry recognition and recipe synthesis.
-              </p>
+    """Render a compact branded top bar without consuming excess page height."""
+    logo = '<span>🥗</span>'
+    st.markdown(
+        f"""
+        <div class="ingredia-topbar">
+          <div class="topbar-brand">
+            <div class="topbar-mark">{logo}</div>
+            <div>
+              <strong>Ingredia</strong>
+              <span>Cook with what you have</span>
             </div>
-            """,
-            unsafe_allow_html=True,
-        )
+          </div>
+          <div class="topbar-status"><span></span> Kitchen ready</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------------------------

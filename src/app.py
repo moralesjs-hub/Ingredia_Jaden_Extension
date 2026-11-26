@@ -89,11 +89,11 @@ def main() -> None:
 
     # Define navigation pages using Streamlit's native st.navigation & st.Page
     pages = [
-        st.Page("views/find_recipes.py", title="My Fridge", icon="🚀", default=True),
-        st.Page("views/explore_catalog.py", title="Explore Recipes", icon="🍽️"),
-        st.Page("views/saved_recipes.py", title="Saved Recipes", icon="⭐"),
-        st.Page("views/shopping_list.py", title="Shopping List", icon="🛒"),
-        st.Page("views/settings.py", title="Settings", icon="⚙️"),
+        st.Page("views/find_recipes.py", title="My kitchen", icon="🏠", default=True),
+        st.Page("views/explore_catalog.py", title="Discover", icon="🧭"),
+        st.Page("views/saved_recipes.py", title="Favorites", icon="♥"),
+        st.Page("views/shopping_list.py", title="Shopping list", icon="🛍️"),
+        st.Page("views/settings.py", title="Preferences", icon="⚙️"),
     ]
 
     nav = st.navigation(pages)
