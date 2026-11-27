@@ -1,5 +1,9 @@
 import { File as LocalFile } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
+import { apiRequest } from './request';
+
+export { ApiError } from './request';
 
 export interface BoundingBox {
   ymin: number;
@@ -97,61 +101,6 @@ export interface ImageUpload {
   file?: File | null;
 }
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-  ) {
-    super(message);
-    this.name = 'ApiError';
-  }
-}
-
-const configuredBaseUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
-
-function getBaseUrl(): string {
-  const baseUrl = configuredBaseUrl?.trim();
-  if (!baseUrl) {
-    throw new ApiError(
-      'Set EXPO_PUBLIC_API_BASE_URL to the address of the Ingredia API.',
-      0,
-    );
-  }
-  return baseUrl.replace(/\/+$/, '');
-}
-
-async function errorMessage(response: Response): Promise<string> {
-  const body = await response.text();
-  if (!body) return response.statusText || 'The API request failed.';
-
-  try {
-    const parsed: unknown = JSON.parse(body);
-    if (
-      typeof parsed === 'object'
-      && parsed !== null
-      && 'detail' in parsed
-    ) {
-      const { detail } = parsed;
-      if (typeof detail === 'string') return detail;
-    }
-  } catch (error) {
-    if (!(error instanceof SyntaxError)) throw error;
-  }
-
-  return body;
-}
-
-async function request<T>(
-  path: string,
-  init?: RequestInit,
-): Promise<T> {
-  const response = await fetch(`${getBaseUrl()}${path}`, init);
-  if (!response.ok) {
-    throw new ApiError(await errorMessage(response), response.status);
-  }
-  return response.json() as Promise<T>;
-}
-
 function toQueryString(query: RecipeCatalogQuery): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
@@ -167,33 +116,50 @@ export async function detectIngredients(
   image: ImageUpload,
   confidenceThreshold = 0.15,
 ): Promise<DetectionResponse> {
-  let name = image.fileName || image.file?.name;
+  const name = image.fileName || image.file?.name;
   const form = new FormData();
   let uploadFile: Blob;
+  const rendered = await ImageManipulator.manipulate(image.uri, {
+    maxWidth: 1280,
+    maxHeight: 1280,
+  }).renderAsync();
+  const optimizedImage = await rendered.saveAsync({
+    format: SaveFormat.JPEG,
+    compress: 0.76,
+  });
+
   if (Platform.OS === 'web') {
-    if (image.file) {
-      uploadFile = image.file;
-    } else {
-      const response = await fetch(image.uri);
-      if (!response.ok) {
-        throw new Error('The selected photo could not be read.');
-      }
-      uploadFile = await response.blob();
+    const response = await fetch(optimizedImage.uri);
+    if (!response.ok) {
+      throw new Error('The selected photo could not be prepared for scanning.');
     }
+    uploadFile = await response.blob();
   } else {
-    const localFile = new LocalFile(image.uri);
+    const localFile = new LocalFile(optimizedImage.uri);
     uploadFile = localFile;
-    name = name || localFile.name;
   }
-  form.append('file', uploadFile, name || 'fridge-photo.jpg');
+  const uploadName = name
+    ? `${name.replace(/\.[^.]+$/, '')}.jpg`
+    : 'fridge-photo.jpg';
+  form.append('file', uploadFile, uploadName);
   form.append('confidence_threshold', String(confidenceThreshold));
-  return request<DetectionResponse>('/detect', { method: 'POST', body: form });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    return await apiRequest<DetectionResponse>('/detect', {
+      method: 'POST',
+      body: form,
+      signal: controller.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function matchRecipes(
   payload: RecipeMatchRequest,
 ): Promise<RecipeMatchResponse> {
-  return request<RecipeMatchResponse>('/recipes', {
+  return apiRequest<RecipeMatchResponse>('/recipes', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -203,9 +169,9 @@ export function matchRecipes(
 export function getRecipes(
   query: RecipeCatalogQuery = {},
 ): Promise<RecipeCatalogResponse> {
-  return request<RecipeCatalogResponse>(`/recipes${toQueryString(query)}`);
+  return apiRequest<RecipeCatalogResponse>(`/recipes${toQueryString(query)}`);
 }
 
 export function getRecipe(recipeId: string): Promise<RecipeDetail> {
-  return request<RecipeDetail>(`/recipes/${encodeURIComponent(recipeId)}`);
+  return apiRequest<RecipeDetail>(`/recipes/${encodeURIComponent(recipeId)}`);
 }

@@ -6,16 +6,17 @@ import io
 import logging
 import os
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from hashlib import sha256
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from dotenv import load_dotenv
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
 from pydantic import BaseModel, Field
 
-from src.utils import normalize_ingredient, normalize_ingredients
+from src.utils import RECIPE_INGREDIENTS, normalize_ingredient, normalize_ingredients
 
 # Load environment configuration
 ENV_PATH = Path(__file__).resolve().parents[1] / ".env"
@@ -63,12 +64,17 @@ class BoundingBox(BaseModel):
 class RawDetection(BaseModel):
     """Raw entity detected by the multimodal cloud model."""
 
-    name: str = Field(description="Name of detected food item (e.g. 'roma tomato', 'whole milk carton')")
-    confidence: float = Field(ge=0.0, le=1.0, description="Detection confidence score")
-    category: str = Field(
-        description="Category: produce, dairy, protein, condiment, beverage, pantry, leftover, other",
+    name: str = Field(
+        description="Canonical ingredient name from the allowed recipe vocabulary.",
+        json_schema_extra={"enum": sorted(RECIPE_INGREDIENTS)},
     )
+    confidence: float = Field(ge=0.0, le=1.0, description="Detection confidence score")
+    category: Literal[
+        "produce", "dairy", "protein", "condiment", "beverage", "pantry", "leftover", "other"
+    ] = Field(description="Ingredient category.")
     box_2d: list[int] = Field(
+        min_length=4,
+        max_length=4,
         description="2D bounding box [ymin, xmin, ymax, xmax] normalized on a 0 to 1000 integer scale.",
     )
 
@@ -77,7 +83,8 @@ class DetectionSchema(BaseModel):
     """Root structured output schema for the cloud vision model."""
 
     ingredients: list[RawDetection] = Field(
-        description="List of all visible food items, produce, containers, and ingredients detected in the image."
+        max_length=60,
+        description="List of distinct visible ingredients detected in the image.",
     )
 
 
@@ -119,15 +126,15 @@ class CloudVisionService:
     """Production-grade cloud vision service powered by Google Gemini multimodal API."""
 
     PRIMARY_MODELS = [
-        "gemini-3-flash-preview",
-        "gemini-3.1-flash-lite",
-        "gemini-flash-latest",
+        "gemini-3.5-flash-lite",
     ]
+    CACHE_SIZE = 128
+    REQUEST_ATTEMPTS = 2
 
     def __init__(self, api_key: str | None = None) -> None:
         self.api_key = api_key or os.getenv("GEMINI_API_KEY")
         self._client: Any = None
-        self._cache: dict[str, VisionAnalysisResult] = {}
+        self._cache: OrderedDict[str, tuple[str, list[DetectedEntity]]] = OrderedDict()
 
     def _get_client(self) -> Any:
         if self._client is not None:
@@ -141,7 +148,7 @@ class CloudVisionService:
             from google.genai import types
             self._client = genai.Client(
                 api_key=self.api_key,
-                http_options=types.HttpOptions(timeout=15000),
+                http_options=types.HttpOptions(timeout=10000),
             )
             return self._client
         except Exception as exc:
@@ -174,7 +181,7 @@ class CloudVisionService:
                 img.thumbnail((max_dimension, max_dimension), Image.Resampling.LANCZOS)
 
             buf = io.BytesIO()
-            img.save(buf, format="JPEG", quality=85, optimize=True)
+            img.save(buf, format="JPEG", quality=78, optimize=True)
             compressed_bytes = buf.getvalue()
             return img, compressed_bytes
         except Exception as exc:
@@ -188,35 +195,60 @@ class CloudVisionService:
     ) -> VisionAnalysisResult:
         """Analyze a refrigerator/produce image and extract grounded ingredients with bounding boxes."""
         start_time = time.perf_counter()
+        if not 0.0 <= confidence_threshold <= 1.0:
+            raise ValueError("confidence_threshold must be between 0 and 1.")
         img, compressed_bytes = self.preprocess_image(image_input)
         digest = sha256(compressed_bytes).hexdigest()
 
-        # Check local in-memory cache
-        if digest in self._cache:
+        cached = self._cache.get(digest)
+        if cached is not None:
             logger.info("Serving cloud vision result from memory cache (digest=%s...)", digest[:8])
-            return self._cache[digest]
+            self._cache.move_to_end(digest)
+            model_name, cached_entities = cached
+            copied_entities = [
+                entity
+                for entity in cached_entities
+                if entity.confidence >= confidence_threshold
+            ]
+            elapsed_ms = (time.perf_counter() - start_time) * 1000.0
+            return VisionAnalysisResult(
+                success=True,
+                provider="Google Gemini Multimodal Cloud Vision",
+                model=model_name,
+                latency_ms=round(elapsed_ms, 2),
+                entities=copied_entities,
+                unique_ingredients=normalize_ingredients(
+                    [entity.normalized_name for entity in copied_entities]
+                ),
+                annotated_image=self.annotate_image(img, copied_entities) if annotate else None,
+            )
 
         client = self._get_client()
 
         prompt = (
-            "Analyze this refrigerator, pantry, or produce photo carefully.\n"
-            "Identify ALL visible individual food items, produce, condiments, dairy products, "
-            "containers, and beverages.\n"
-            "For each detected food item, provide:\n"
-            "1. A descriptive name (e.g. 'bell pepper', 'cherry tomatoes', 'egg carton', 'almond milk')\n"
-            "2. Confidence score between 0.0 and 1.0\n"
-            "3. Category: produce, dairy, protein, condiment, beverage, pantry, leftover, or other\n"
-            "4. Accurate 2D bounding box [ymin, xmin, ymax, xmax] normalized on a 0 to 1000 integer scale.\n"
-            "Distinguish individual clustered items on shelves or inside produce drawers.\n"
-            "Adhere strictly to the structured JSON schema."
+            "Identify distinct, clearly visible food ingredients in this kitchen photo. "
+            "Do not identify packaging, utensils, labels, prepared dishes, or ingredients "
+            "guessed to be inside opaque containers. Do not infer hidden ingredients. "
+            "Use only these exact canonical recipe ingredient names: "
+            f"{', '.join(sorted(RECIPE_INGREDIENTS))}. "
+            "Return each ingredient once, even when several examples are visible. "
+            "Omit uncertain items instead of guessing; confidence must reflect visual evidence. "
+            "For each item provide a tight [ymin, xmin, ymax, xmax] box on a 0-1000 scale, "
+            "and one category from the schema."
         )
 
         from google.genai import types
 
         last_error = None
-        for model_name in self.PRIMARY_MODELS:
+        model_name = self.PRIMARY_MODELS[0]
+        for attempt in range(self.REQUEST_ATTEMPTS):
             try:
-                logger.info("Dispatching image payload to cloud vision model: %s", model_name)
+                logger.info(
+                    "Dispatching image payload to cloud vision model %s (attempt %d/%d)",
+                    model_name,
+                    attempt + 1,
+                    self.REQUEST_ATTEMPTS,
+                )
                 response = client.models.generate_content(
                     model=model_name,
                     contents=[
@@ -232,10 +264,15 @@ class CloudVisionService:
 
                 parsed_json = response.text
                 schema_result = DetectionSchema.model_validate_json(parsed_json)
-                entities = self._process_raw_detections(
+                all_entities = self._process_raw_detections(
                     schema_result.ingredients,
-                    confidence_threshold,
+                    confidence_threshold=0.0,
                 )
+                entities = [
+                    entity
+                    for entity in all_entities
+                    if entity.confidence >= confidence_threshold
+                ]
 
                 annotated = self.annotate_image(img, entities) if annotate else None
                 elapsed_ms = (time.perf_counter() - start_time) * 1000.0
@@ -251,7 +288,10 @@ class CloudVisionService:
                     annotated_image=annotated,
                 )
 
-                self._cache[digest] = result
+                self._cache[digest] = (model_name, all_entities)
+                self._cache.move_to_end(digest)
+                while len(self._cache) > self.CACHE_SIZE:
+                    self._cache.popitem(last=False)
                 logger.info(
                     "Cloud vision successfully identified %d items (%d unique) in %.1f ms",
                     len(entities),
@@ -260,11 +300,19 @@ class CloudVisionService:
                 )
                 return result
             except Exception as exc:
-                logger.warning("Cloud vision attempt failed with model %s: %s", model_name, exc)
                 last_error = exc
+                logger.warning(
+                    "Cloud vision attempt %d failed with model %s: %s",
+                    attempt + 1,
+                    model_name,
+                    exc,
+                )
+                if attempt + 1 >= self.REQUEST_ATTEMPTS or not self._is_retryable(exc):
+                    break
+                time.sleep(0.25 * (2 ** attempt))
 
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-        error_msg = f"All cloud vision endpoints failed. Last error: {last_error}"
+        error_msg = f"Cloud vision failed after {self.REQUEST_ATTEMPTS} attempt(s). Last error: {last_error}"
         logger.error(error_msg)
         return VisionAnalysisResult(
             success=False,
@@ -277,18 +325,46 @@ class CloudVisionService:
         )
 
     @staticmethod
+    def _is_retryable(error: Exception) -> bool:
+        """Retry only transient transport and free-tier throttling failures."""
+        response = getattr(error, "response", None)
+        codes = (
+            getattr(error, "code", None),
+            getattr(error, "status_code", None),
+            getattr(response, "status_code", None),
+        )
+        for code in codes:
+            try:
+                if int(code) in {408, 429, 500, 502, 503, 504}:
+                    return True
+            except (TypeError, ValueError):
+                continue
+        message = str(error).casefold()
+        return any(
+            marker in message
+            for marker in (
+                "resource_exhausted",
+                "unavailable",
+                "service unavailable",
+                "connection reset",
+                "connection error",
+                "temporarily unavailable",
+            )
+        )
+
+    @staticmethod
     def _process_raw_detections(
         raw_items: list[RawDetection],
         confidence_threshold: float,
     ) -> list[DetectedEntity]:
         """Convert raw detections to normalized entities with normalized bounding boxes."""
-        entities: list[DetectedEntity] = []
+        best_by_ingredient: dict[str, DetectedEntity] = {}
         for item in raw_items:
             if item.confidence < confidence_threshold:
                 continue
 
             normalized = normalize_ingredient(item.name)
-            if not normalized:
+            if normalized not in RECIPE_INGREDIENTS:
                 continue
 
             bbox = None
@@ -302,16 +378,21 @@ class CloudVisionService:
                 if ymax > ymin and xmax > xmin:
                     bbox = BoundingBox(ymin=ymin, xmin=xmin, ymax=ymax, xmax=xmax)
 
-            entities.append(
-                DetectedEntity(
-                    name=item.name.strip().lower(),
-                    normalized_name=normalized,
-                    confidence=item.confidence,
-                    category=item.category.lower(),
-                    box=bbox,
-                )
+            entity = DetectedEntity(
+                name=normalized,
+                normalized_name=normalized,
+                confidence=item.confidence,
+                category=item.category.lower(),
+                box=bbox,
             )
-        return entities
+            previous = best_by_ingredient.get(normalized)
+            if previous is None or entity.confidence > previous.confidence:
+                best_by_ingredient[normalized] = entity
+        return sorted(
+            best_by_ingredient.values(),
+            key=lambda entity: entity.confidence,
+            reverse=True,
+        )
 
     @staticmethod
     def annotate_image(

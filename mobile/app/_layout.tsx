@@ -11,6 +11,8 @@ import { useEffect } from 'react';
 import 'react-native-reanimated';
 import { StatusBar } from 'expo-status-bar';
 
+import { AuthProvider, useAuth } from '@/src/auth/AuthProvider';
+
 void SplashScreen.preventAutoHideAsync();
 
 export {
@@ -31,21 +33,33 @@ export default function RootLayout() {
     if (error) throw error;
   }, [error]);
 
-  useEffect(() => {
-    if (loaded) {
-      SplashScreen.hideAsync();
-    }
-  }, [loaded]);
+  return (
+    <AuthProvider>
+      <RootNavigator fontsLoaded={loaded} />
+    </AuthProvider>
+  );
+}
 
-  if (!loaded) {
-    return null;
-  }
+function RootNavigator({ fontsLoaded }: { fontsLoaded: boolean }) {
+  const { session, isLoading } = useAuth();
+
+  useEffect(() => {
+    if (fontsLoaded && !isLoading) {
+      void SplashScreen.hideAsync();
+    }
+  }, [fontsLoaded, isLoading]);
+
+  if (!fontsLoaded || isLoading) return null;
 
   return (
     <>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
+        <Stack.Protected guard={Boolean(session)}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="+not-found" />
+        </Stack.Protected>
+        <Stack.Screen name="(auth)" />
       </Stack>
     </>
   );
