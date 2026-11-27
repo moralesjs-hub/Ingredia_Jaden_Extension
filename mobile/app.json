@@ -8,9 +8,11 @@
     "scheme": "ingredia",
     "userInterfaceStyle": "light",
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.jadenmorales.ingredia"
     },
     "android": {
+      "package": "com.jadenmorales.ingredia",
       "adaptiveIcon": {
         "backgroundColor": "#F7F5F0",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
