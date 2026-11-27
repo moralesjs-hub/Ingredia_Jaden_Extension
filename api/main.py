@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
+import math
 import os
+import threading
+import time
 from typing import Annotated
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 
+from api.auth import AuthenticatedUser, require_user
 from api.schemas import (
     DetectResponse,
     RecipeCatalogResponse,
@@ -27,6 +31,10 @@ from src.recipe_engine import RecipeDataError
 from src.utils import normalize_ingredients
 
 MAX_IMAGE_BYTES = 10 * 1024 * 1024
+DETECT_RATE_LIMIT = 10
+DETECT_RATE_WINDOW_SECONDS = 60.0
+_detect_rate_lock = threading.Lock()
+_detect_rate_buckets: dict[str, tuple[float, int]] = {}
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:8081",
     "http://127.0.0.1:8081",
@@ -52,8 +60,33 @@ app.add_middleware(
     allow_origins=_cors_origins(),
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+
+
+def _enforce_detect_rate_limit(user_id: str) -> None:
+    now = time.monotonic()
+    with _detect_rate_lock:
+        expired = [
+            key
+            for key, (started_at, _count) in _detect_rate_buckets.items()
+            if now - started_at >= DETECT_RATE_WINDOW_SECONDS
+        ]
+        for key in expired:
+            del _detect_rate_buckets[key]
+
+        started_at, count = _detect_rate_buckets.get(user_id, (now, 0))
+        if count >= DETECT_RATE_LIMIT:
+            retry_after = max(
+                1,
+                math.ceil(DETECT_RATE_WINDOW_SECONDS - (now - started_at)),
+            )
+            raise HTTPException(
+                status_code=429,
+                detail="Too many detection requests. Please try again shortly.",
+                headers={"Retry-After": str(retry_after)},
+            )
+        _detect_rate_buckets[user_id] = (started_at, count + 1)
 
 
 @app.post("/detect", response_model=DetectResponse)
@@ -62,7 +95,9 @@ def detect(
     confidence_threshold: Annotated[
         float, Form(gt=0.0, le=1.0)
     ] = 0.15,
+    user: AuthenticatedUser = Depends(require_user),
 ) -> dict:
+    _enforce_detect_rate_limit(user.id)
     image_bytes = file.file.read(MAX_IMAGE_BYTES + 1)
     if len(image_bytes) > MAX_IMAGE_BYTES:
         raise HTTPException(status_code=413, detail="Image must be 10 MB or smaller.")
@@ -78,7 +113,10 @@ def detect(
 
 
 @app.post("/recipes", response_model=RecipeMatchListResponse)
-def match_recipes(request: RecipeRequest) -> dict:
+def match_recipes(
+    request: RecipeRequest,
+    _user: AuthenticatedUser = Depends(require_user),
+) -> dict:
     ingredients = normalize_ingredients(request.ingredients)
     if not ingredients:
         raise HTTPException(
@@ -118,6 +156,7 @@ def list_recipes(
     max_calories_per_serving: float | None = Query(default=None, ge=0.0),
     limit: int = Query(default=20, ge=1, le=100),
     offset: int = Query(default=0, ge=0),
+    _user: AuthenticatedUser = Depends(require_user),
 ) -> dict:
     try:
         recipes = get_recipe_matcher().recipes
@@ -142,7 +181,10 @@ def list_recipes(
 
 
 @app.get("/recipes/{recipe_id}", response_model=RecipeDetail)
-def get_recipe(recipe_id: str) -> dict:
+def get_recipe(
+    recipe_id: str,
+    _user: AuthenticatedUser = Depends(require_user),
+) -> dict:
     try:
         recipe = next(
             (

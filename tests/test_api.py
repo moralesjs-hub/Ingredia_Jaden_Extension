@@ -5,13 +5,33 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
 
+from api.auth import AuthenticatedUser, require_user
 from api import main
 
-client = TestClient(main.app)
 ROOT = Path(__file__).resolve().parents[1]
+TEST_ACCESS_TOKEN = "test-access-token"
+TEST_USER_ID = "00000000-0000-0000-0000-000000000001"
+
+
+@pytest.fixture
+def client():
+    previous_override = main.app.dependency_overrides.get(require_user)
+    main.app.dependency_overrides[require_user] = lambda: AuthenticatedUser(
+        id=TEST_USER_ID
+    )
+    with TestClient(
+        main.app,
+        headers={"Authorization": f"Bearer {TEST_ACCESS_TOKEN}"},
+    ) as test_client:
+        yield test_client
+    if previous_override is None:
+        main.app.dependency_overrides.pop(require_user, None)
+    else:
+        main.app.dependency_overrides[require_user] = previous_override
 
 
 def _png_bytes() -> bytes:
@@ -21,7 +41,7 @@ def _png_bytes() -> bytes:
     return payload.getvalue()
 
 
-def test_detect_returns_typed_detection_records(monkeypatch) -> None:
+def test_detect_returns_typed_detection_records(client, monkeypatch) -> None:
     expected = {
         "provider": "local",
         "ingredients": ["tomato"],
@@ -51,7 +71,7 @@ def test_detect_returns_typed_detection_records(monkeypatch) -> None:
     assert response.json() == expected
 
 
-def test_detect_rejects_empty_and_oversized_uploads() -> None:
+def test_detect_rejects_empty_and_oversized_uploads(client) -> None:
     empty = client.post(
         "/detect",
         files={"file": ("empty.png", b"", "image/png")},
@@ -71,7 +91,7 @@ def test_detect_rejects_empty_and_oversized_uploads() -> None:
     assert oversized.status_code == 413
 
 
-def test_detect_rejects_unreadable_image() -> None:
+def test_detect_rejects_unreadable_image(client) -> None:
     response = client.post(
         "/detect",
         files={"file": ("not-an-image.png", b"not an image", "image/png")},
@@ -81,7 +101,7 @@ def test_detect_rejects_unreadable_image() -> None:
     assert "could not be opened" in response.json()["detail"]
 
 
-def test_recipe_matching_returns_rank_and_scaled_nutrition() -> None:
+def test_recipe_matching_returns_rank_and_scaled_nutrition(client) -> None:
     response = client.post(
         "/recipes",
         json={
@@ -104,7 +124,7 @@ def test_recipe_matching_returns_rank_and_scaled_nutrition() -> None:
     )
 
 
-def test_catalog_search_filters_and_paginates() -> None:
+def test_catalog_search_filters_and_paginates(client) -> None:
     response = client.get(
         "/recipes",
         params={"search": "tomato", "limit": 2, "offset": 0},
@@ -121,7 +141,7 @@ def test_catalog_search_filters_and_paginates() -> None:
     )
 
 
-def test_recipe_detail_returns_404_for_unknown_identifier() -> None:
+def test_recipe_detail_returns_404_for_unknown_identifier(client) -> None:
     response = client.get("/recipes/not-a-recipe")
 
     assert response.status_code == 404
