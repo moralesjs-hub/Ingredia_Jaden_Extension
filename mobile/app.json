@@ -42,7 +42,8 @@
           "resizeMode": "contain",
           "backgroundColor": "#F7F5F0"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true

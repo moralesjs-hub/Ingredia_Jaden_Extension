@@ -30,7 +30,7 @@ import { ActionButton } from '@/src/components/ActionButton';
 import { AppText } from '@/src/components/AppText';
 import { IngrediaSymbol } from '@/src/components/IngrediaSymbol';
 import { ScreenFrame } from '@/src/components/ScreenFrame';
-import { addShoppingListItems } from '@/src/storage/shoppingList';
+import { useDataStore } from '@/src/data/store';
 import { colors, radii, spacing, typography } from '@/src/theme';
 
 type ScanState = 'empty' | 'scanning' | 'ready' | 'error';
@@ -38,6 +38,9 @@ type RecipeState = 'idle' | 'loading' | 'ready' | 'error';
 
 function userFacingError(error: unknown, fallback: string): string {
   if (error instanceof ApiError) return error.message;
+  if (error instanceof Error && error.name === 'AbortError') {
+    return 'The scan took too long. Check your connection and try again.';
+  }
   if (error instanceof TypeError) {
     return 'Could not reach Ingredia. Check the Wi-Fi connection and try again.';
   }
@@ -53,11 +56,13 @@ function IngredientChip({
   ingredient,
   confidence,
   onRemove,
+  onEdit,
   reducedMotion,
 }: {
   ingredient: string;
   confidence?: number;
   onRemove: () => void;
+  onEdit: () => void;
   reducedMotion: boolean;
 }) {
   return (
@@ -65,22 +70,34 @@ function IngredientChip({
       entering={reducedMotion ? undefined : FadeInDown.springify().damping(18)}
       layout={reducedMotion ? undefined : LinearTransition.springify()}
     >
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Remove ${ingredient} from ingredients`}
-        onPress={onRemove}
-        style={styles.ingredientChip}
-      >
-        <AppText variant="small" color="forest" style={styles.ingredientName}>
-          {ingredient}
-        </AppText>
-        {confidence !== undefined ? (
-          <AppText variant="mono" color="muted" style={styles.confidence}>
-            {Math.round(confidence * 100)}%
+      <View style={styles.ingredientChip}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Correct ${ingredient}`}
+          onPress={onEdit}
+          style={styles.ingredientEdit}
+        >
+          <AppText variant="small" color="forest" style={styles.ingredientName}>
+            {ingredient}
           </AppText>
-        ) : null}
-        <IngrediaSymbol symbol="close" color={colors.muted} size={13} />
-      </Pressable>
+          {confidence !== undefined ? (
+            <AppText variant="mono" color="muted" style={styles.confidence}>
+              {Math.round(confidence * 100)}%
+            </AppText>
+          ) : null}
+          <AppText variant="small" color="muted" style={styles.editLabel}>
+            Edit
+          </AppText>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove ${ingredient} from ingredients`}
+          onPress={onRemove}
+          style={styles.removeIngredientButton}
+        >
+          <IngrediaSymbol symbol="close" color={colors.muted} size={13} />
+        </Pressable>
+      </View>
     </Animated.View>
   );
 }
@@ -226,12 +243,15 @@ function RecipeResultCard({
 }
 
 export default function FindScreen() {
+  const dataStore = useDataStore();
   const reducedMotion = useReducedMotion();
   const [photo, setPhoto] = useState<ImageUpload | null>(null);
   const [scanState, setScanState] = useState<ScanState>('empty');
   const [detections, setDetections] = useState<IngredientDetection[]>([]);
   const [ingredients, setIngredients] = useState<string[]>([]);
   const [ingredientDraft, setIngredientDraft] = useState('');
+  const [editingIngredient, setEditingIngredient] = useState<string | null>(null);
+  const [ingredientEditDraft, setIngredientEditDraft] = useState('');
   const [recipeState, setRecipeState] = useState<RecipeState>('idle');
   const [recipeResults, setRecipeResults] = useState<RecipeMatchResponse | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -255,10 +275,23 @@ export default function FindScreen() {
     setMessage(null);
 
     try {
-      const result = await detectIngredients(nextPhoto);
+      const settings = await dataStore.getSettings();
+      const result = await detectIngredients(nextPhoto, settings.confidenceThreshold);
       setDetections(result.detections);
       setIngredients(result.ingredients);
       setScanState('ready');
+      try {
+        await dataStore.addScan({
+          imageUri: nextPhoto.uri,
+          ingredients: result.ingredients,
+          source: result.provider === 'cloud' ? 'gemini' : 'local',
+        });
+      } catch (error) {
+        setMessage(userFacingError(
+          error,
+          'The scan worked, but it could not be saved to your scan history.',
+        ));
+      }
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success)
         .catch(noteHapticsFailure);
     } catch (error) {
@@ -353,14 +386,38 @@ export default function FindScreen() {
     setMessage(null);
   }
 
+  function saveIngredientCorrection() {
+    if (editingIngredient === null) return;
+    const corrected = ingredientEditDraft.trim();
+    if (!corrected) {
+      setMessage('Enter an ingredient name before saving the correction.');
+      return;
+    }
+    if (ingredients.some(
+      (item) => item !== editingIngredient
+        && item.toLocaleLowerCase() === corrected.toLocaleLowerCase(),
+    )) {
+      setMessage(`${corrected} is already in the ingredient list.`);
+      return;
+    }
+
+    setIngredientsAndClearResults(
+      ingredients.map((item) => item === editingIngredient ? corrected : item),
+    );
+    setEditingIngredient(null);
+    setIngredientEditDraft('');
+    setMessage(null);
+  }
+
   async function findRecipes() {
     if (ingredients.length === 0) return;
     setRecipeState('loading');
     setMessage(null);
     try {
+      const settings = await dataStore.getSettings();
       const result = await matchRecipes({
         ingredients,
-        servings: 1,
+        servings: settings.servings,
         assume_staples: true,
         min_match: 0.25,
         limit: 8,
@@ -380,7 +437,18 @@ export default function FindScreen() {
     setAddingRecipeId(recipe.id);
     setMessage(null);
     try {
-      await addShoppingListItems(recipe.missing_ingredients);
+      const current = await dataStore.listShopping();
+      const existing = new Set(
+        current.map((item) => item.name.trim().toLocaleLowerCase()),
+      );
+      const additions = recipe.missing_ingredients.flatMap((rawName) => {
+        const name = rawName.trim();
+        const key = name.toLocaleLowerCase();
+        if (!key || existing.has(key)) return [];
+        existing.add(key);
+        return [{ name, checked: false }];
+      });
+      await dataStore.setShopping([...current, ...additions]);
       setAddedRecipeIds((current) => new Set(current).add(recipe.id));
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
         .catch(noteHapticsFailure);
@@ -527,12 +595,53 @@ export default function FindScreen() {
 
           {ingredients.length > 0 ? (
             <View style={styles.ingredientList}>
-              {ingredients.map((ingredient) => (
+              {ingredients.map((ingredient) => editingIngredient === ingredient ? (
+                <Animated.View
+                  key={ingredient.toLocaleLowerCase()}
+                  layout={reducedMotion ? undefined : LinearTransition.springify()}
+                  style={styles.ingredientEditForm}
+                >
+                  <TextInput
+                    accessibilityLabel={`Correct ${ingredient}`}
+                    autoFocus
+                    value={ingredientEditDraft}
+                    onChangeText={setIngredientEditDraft}
+                    onSubmitEditing={saveIngredientCorrection}
+                    returnKeyType="done"
+                    selectTextOnFocus
+                    style={styles.ingredientInput}
+                  />
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Save ingredient correction"
+                    onPress={saveIngredientCorrection}
+                    style={styles.editAction}
+                  >
+                    <AppText variant="small" color="forest">Save</AppText>
+                  </Pressable>
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel ingredient correction"
+                    onPress={() => {
+                      setEditingIngredient(null);
+                      setIngredientEditDraft('');
+                    }}
+                    style={styles.editAction}
+                  >
+                    <AppText variant="small" color="muted">Cancel</AppText>
+                  </Pressable>
+                </Animated.View>
+              ) : (
                 <IngredientChip
                   key={ingredient.toLocaleLowerCase()}
                   ingredient={ingredient}
                   confidence={detectionConfidence.get(ingredient)}
                   reducedMotion={reducedMotion}
+                  onEdit={() => {
+                    setEditingIngredient(ingredient);
+                    setIngredientEditDraft(ingredient);
+                    setMessage(null);
+                  }}
                   onRemove={() => {
                     setIngredientsAndClearResults(
                       ingredients.filter((item) => item !== ingredient),
@@ -758,11 +867,44 @@ const styles = StyleSheet.create({
     borderColor: colors.sageEdge,
     backgroundColor: colors.sage,
   },
+  ingredientEdit: {
+    minHeight: 42,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+    gap: spacing.sm,
+  },
   ingredientName: {
+    flex: 1,
     fontFamily: typography.medium,
   },
   confidence: {
     fontSize: 10,
+  },
+  editLabel: {
+    fontSize: 11,
+  },
+  removeIngredientButton: {
+    width: 30,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ingredientEditForm: {
+    width: '100%',
+    minHeight: 50,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.sageEdge,
+    borderRadius: radii.pill,
+    backgroundColor: colors.white,
+  },
+  editAction: {
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: spacing.xs,
   },
   emptyIngredients: {
     minHeight: 62,
