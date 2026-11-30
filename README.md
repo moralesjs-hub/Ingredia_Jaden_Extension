@@ -19,7 +19,8 @@ This extended version (**[Ingredia_Jaden_Extenstion](https://github.com/moralesj
 - **Interactive Detection Preview**: Tap the scanned photo thumbnail on the **Find** tab to inspect color-coded bounding boxes (green `>= 90%`, yellow `< 90%`) with compact, non-overlapping labels.
 - **Smart Recipe Matching & Filtering**: Search matched recipes, filter by prioritized categories (`All`, `Low Calorie`, `High Protein`, `Breakfast`, `Dinner`, `American`, `Italian`, `Asian`) sorted by match % and nutrition, and browse 10 recipes per page.
 - **Bottom-Up Recipe Detail Sheet**: Tap any recipe card to view prep time, a proportional macro bar (`kcal`, Protein, Carbs, Fat), **What you have** vs. **What you need**, and step-by-step instructions.
-- **Saved Recipes, Shopping List & Auth**: Powered by **Supabase** (Auth + RLS-protected user data), with synced heart/save buttons, light haptic feedback, `KeyboardAvoidingView` across all screens, and food-only/specificity validation for manual ingredient entry.
+- **Authentication (Implemented by Jaden Morales)**: Full **Supabase Auth** flow (sign up, sign in, email confirmation, password reset, and JWT-verified backend routes) with Row-Level Security (RLS) protecting each user's saved recipes, shopping list, and settings.
+- **Saved Recipes, Shopping List & UX**: Synced heart/save buttons across tabs, light haptic feedback, `KeyboardAvoidingView` across all screens, condensed scrollable ingredient chips, and food-only/specificity validation for manual ingredient entry.
 
 ## Tech Stack
 
