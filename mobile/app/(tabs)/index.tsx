@@ -247,15 +247,27 @@ function RecipeResultCard({
               ))}
             </View>
           </View>
-          <ActionButton
-            label={isAdded ? 'Added to your list' : 'Add missing ingredients to list'}
-            icon="list"
-            loading={isAdding}
-            disabled={isAdded}
-            tone={isAdded ? 'quiet' : 'secondary'}
-            onPress={() => onAddMissing(recipe)}
-            style={styles.listButton}
-          />
+          <View style={styles.cardFooterRow}>
+            <View style={styles.cardFooterLeft}>
+              <ActionButton
+                label={isAdded ? 'Added to your list' : 'Add missing ingredients to list'}
+                icon="list"
+                loading={isAdding}
+                disabled={isAdded}
+                tone={isAdded ? 'quiet' : 'secondary'}
+                onPress={() => onAddMissing(recipe)}
+                style={styles.listButton}
+              />
+            </View>
+            <Pressable
+              onPress={onToggleSave}
+              accessibilityRole="button"
+              accessibilityLabel={isSaved ? `Unsave ${recipe.name}` : `Save ${recipe.name}`}
+              style={styles.heartButton}
+            >
+              <HeartIcon saved={isSaved} size={22} />
+            </Pressable>
+          </View>
         </>
       ) : (
         <View style={styles.cardFooterRow}>
