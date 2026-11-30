@@ -66,15 +66,12 @@ class RawDetection(BaseModel):
 
     name: str = Field(
         description="Canonical ingredient name from the allowed recipe vocabulary.",
-        json_schema_extra={"enum": sorted(RECIPE_INGREDIENTS)},
     )
-    confidence: float = Field(ge=0.0, le=1.0, description="Detection confidence score")
+    confidence: float = Field(description="Detection confidence score between 0.0 and 1.0")
     category: Literal[
         "produce", "dairy", "protein", "condiment", "beverage", "pantry", "leftover", "other"
     ] = Field(description="Ingredient category.")
     box_2d: list[int] = Field(
-        min_length=4,
-        max_length=4,
         description="2D bounding box [ymin, xmin, ymax, xmax] normalized on a 0 to 1000 integer scale.",
     )
 
@@ -83,7 +80,6 @@ class DetectionSchema(BaseModel):
     """Root structured output schema for the cloud vision model."""
 
     ingredients: list[RawDetection] = Field(
-        max_length=60,
         description="List of distinct visible ingredients detected in the image.",
     )
 
@@ -148,7 +144,7 @@ class CloudVisionService:
             from google.genai import types
             self._client = genai.Client(
                 api_key=self.api_key,
-                http_options=types.HttpOptions(timeout=10000),
+                http_options=types.HttpOptions(timeout=15000),
             )
             return self._client
         except Exception as exc:
@@ -158,7 +154,7 @@ class CloudVisionService:
     @staticmethod
     def preprocess_image(
         source: bytes | str | Path | Image.Image,
-        max_dimension: int = 1280,
+        max_dimension: int = 1600,
     ) -> tuple[Image.Image, bytes]:
         """Validate, normalize orientation, and optimize image payload for cloud processing."""
         try:
@@ -226,46 +222,88 @@ class CloudVisionService:
         client = self._get_client()
 
         prompt = (
-            "Identify distinct, clearly visible food ingredients in this kitchen photo. "
-            "Do not identify packaging, utensils, labels, prepared dishes, or ingredients "
-            "guessed to be inside opaque containers. Do not infer hidden ingredients. "
-            "Use only these exact canonical recipe ingredient names: "
+            "Scan the entire kitchen/fridge photo systematically—top to bottom, left to right, "
+            "including every shelf, door bin, drawer, and background item. "
+            "Identify ALL visible or partially visible food ingredients, produce, dairy, meats, "
+            "and recognizable bottled/jarred condiments whose label or contents are visible. "
+            "Do not identify empty packaging, utensils, or prepared dishes, and do not hallucinate "
+            "items that are not visually evidenced. "
+            "Actively read text, brand names, and product labels on bottles, cartons, jars, and packages "
+            "together with their visual appearance (color, shape) to identify the exact product. "
+            "Name each item specifically as what it actually is (e.g. 'orange juice', 'ketchup', 'ranch dressing', "
+            "'milk', 'eggs'). NEVER collapse a prepared/bottled product into a raw ingredient or generic category "
+            "(for example, do NOT call orange juice 'orange', do NOT call ketchup 'tomato', and do NOT call ranch 'condiment'). "
+            "Prefer matching canonical names from this list only when it is an exact match: "
             f"{', '.join(sorted(RECIPE_INGREDIENTS))}. "
-            "Return each ingredient once, even when several examples are visible. "
-            "Omit uncertain items instead of guessing; confidence must reflect visual evidence. "
-            "For each item provide a tight [ymin, xmin, ymax, xmax] box on a 0-1000 scale, "
+            "Return each distinct canonical ingredient once, with a realistic confidence score (0.0-1.0) "
+            "reflecting visual certainty, a tight [ymin, xmin, ymax, xmax] box on a 0-1000 scale, "
             "and one category from the schema."
         )
 
+        from concurrent.futures import ThreadPoolExecutor
         from google.genai import types
+
+        w, h = img.size
+        strips = [
+            (0.0, 0.42),
+            (0.30, 0.72),
+            (0.58, 1.0),
+        ]
+
+        def _scan_strip(bounds: tuple[float, float]) -> list[RawDetection]:
+            y0_frac, y1_frac = bounds
+            crop = img.crop((0, int(y0_frac * h), w, int(y1_frac * h)))
+            crop_buf = io.BytesIO()
+            crop.save(crop_buf, format="JPEG", quality=82, optimize=True)
+            crop_bytes = crop_buf.getvalue()
+
+            response = client.models.generate_content(
+                model=model_name,
+                contents=[
+                    types.Part.from_bytes(data=crop_bytes, mime_type="image/jpeg"),
+                    prompt,
+                ],
+                config=types.GenerateContentConfig(
+                    response_mime_type="application/json",
+                    response_schema=DetectionSchema,
+                    temperature=0.1,
+                ),
+            )
+            parsed = DetectionSchema.model_validate_json(response.text)
+            remapped: list[RawDetection] = []
+            span = y1_frac - y0_frac
+            for det in parsed.ingredients:
+                if len(det.box_2d) == 4:
+                    ymin, xmin, ymax, xmax = det.box_2d
+                    full_ymin = max(0, min(1000, int((y0_frac + (ymin / 1000.0) * span) * 1000)))
+                    full_ymax = max(0, min(1000, int((y0_frac + (ymax / 1000.0) * span) * 1000)))
+                    remapped.append(
+                        RawDetection(
+                            name=det.name,
+                            confidence=det.confidence,
+                            category=det.category,
+                            box_2d=[full_ymin, xmin, full_ymax, xmax],
+                        )
+                    )
+                else:
+                    remapped.append(det)
+            return remapped
 
         last_error = None
         model_name = self.PRIMARY_MODELS[0]
         for attempt in range(self.REQUEST_ATTEMPTS):
             try:
                 logger.info(
-                    "Dispatching image payload to cloud vision model %s (attempt %d/%d)",
+                    "Dispatching 3-strip tiled scan to cloud vision model %s (attempt %d/%d)",
                     model_name,
                     attempt + 1,
                     self.REQUEST_ATTEMPTS,
                 )
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=[
-                        types.Part.from_bytes(data=compressed_bytes, mime_type="image/jpeg"),
-                        prompt,
-                    ],
-                    config=types.GenerateContentConfig(
-                        response_mime_type="application/json",
-                        response_schema=DetectionSchema,
-                        temperature=0.1,
-                    ),
-                )
-
-                parsed_json = response.text
-                schema_result = DetectionSchema.model_validate_json(parsed_json)
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    strip_results = list(pool.map(_scan_strip, strips))
+                combined_raw = [det for group in strip_results for det in group]
                 all_entities = self._process_raw_detections(
-                    schema_result.ingredients,
+                    combined_raw,
                     confidence_threshold=0.0,
                 )
                 entities = [
@@ -364,7 +402,7 @@ class CloudVisionService:
                 continue
 
             normalized = normalize_ingredient(item.name)
-            if normalized not in RECIPE_INGREDIENTS:
+            if not normalized:
                 continue
 
             bbox = None

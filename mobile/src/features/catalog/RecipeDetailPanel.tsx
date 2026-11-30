@@ -203,6 +203,8 @@ const styles = StyleSheet.create({
   },
   header: {
     minHeight: 60,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.sm,
     paddingHorizontal: spacing.xl,
     flexDirection: 'row',
     justifyContent: 'space-between',

@@ -62,3 +62,15 @@ npx expo install --check
 
 The mobile app is strict TypeScript and uses Expo Router's typed-route
 generation.
+
+## Quick Start with `start-dev.ps1`
+
+From the repository root, run `.\start-dev.ps1` to automatically update `EXPO_PUBLIC_API_URL` in `mobile\.env`, start `uvicorn` with your Supabase and Gemini keys, and launch `npx expo start -c`.
+
+## Recent Mobile Updates
+
+- **Mobile-only**: Removed web scripts/config from `package.json` and `app.json`.
+- **Scanned item chips**: Fixed `flexShrink: 1` layout so ingredient names render properly inside wrapped chips.
+- **Detection preview modal**: Tap the scanned photo thumbnail on the Find tab to view bounding boxes (green `>= 90%`, yellow `< 90%`) with compact, non-overlapping labels.
+- **Find recipes UX**: Search bar, category filters, 10-per-page pagination, and a bottom-up sliding recipe detail sheet with macro bars, ingredient breakdown, and step-by-step instructions.
+- **Keyboard & Input**: `ScreenFrame` now wraps all tabs and auth screens in `KeyboardAvoidingView`, and manual ingredient entry enforces food-only & specificity validation (`ingredientSpecificity.ts`).

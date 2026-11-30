@@ -1,3 +1,4 @@
+import * as Haptics from 'expo-haptics';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -74,7 +75,10 @@ export function ActionButton({
             : withSpring(1, { damping: 15, stiffness: 240 });
           onPressOut?.(event);
         }}
-        onPress={onPress}
+        onPress={(event) => {
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+          onPress?.(event);
+        }}
         style={styles.pressable}
       >
         {loading ? (
