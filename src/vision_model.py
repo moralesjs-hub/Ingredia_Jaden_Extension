@@ -9,7 +9,7 @@ from PIL import Image
 
 from src.ingredient_classifier import predict_multilabel, try_load_fine_tuned
 
-from src.utils import ingredient_from_label
+from src.utils import RECIPE_INGREDIENTS, ingredient_from_label
 
 
 @dataclass(frozen=True)
@@ -99,6 +99,8 @@ class FoodRecognizer:
                 confidence_threshold=confidence_threshold,
                 top_k=top_k,
             ):
+                if ingredient not in RECIPE_INGREDIENTS:
+                    continue
                 if ingredient in seen:
                     continue
                 predictions.append(

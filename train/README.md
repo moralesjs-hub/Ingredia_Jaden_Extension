@@ -57,6 +57,18 @@ Restart Streamlit. If `models/ingredient_classifier.pt` exists, inference uses y
 streamlit run src/app.py
 ```
 
+## 4. Evaluate local ingredient detection
+
+Run the image-level precision/recall evaluator against a labeled manifest:
+
+```powershell
+python -m train.evaluate_detection --manifest data/raw/annotations.example.json
+```
+
+The sample annotations are illustrative and too small to establish production
+accuracy. For a meaningful held-out result, use a representative, independently
+labeled manifest and report its image count alongside the metrics.
+
 ## Notes
 
 - Training defaults to **CPU** to match the project quickstart.

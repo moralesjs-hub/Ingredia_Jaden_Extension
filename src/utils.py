@@ -14,6 +14,24 @@ _CONTAINER_KEYWORDS = {
     "carton",
 }
 
+# Canonical ingredient names currently present in the recipe catalog.
+RECIPE_INGREDIENTS = frozenset({
+    "almond", "apple", "asparagus", "avocado", "bacon", "banana", "basil",
+    "beef", "beet", "bell pepper", "black bean", "black pepper", "blueberry",
+    "bread", "broccoli", "butter", "cabbage", "carrot", "cauliflower",
+    "celery", "cheese", "chia seed", "chicken", "chickpea", "coconut milk",
+    "cod", "corn", "cornmeal", "cornstarch", "couscous", "cream", "cucumber",
+    "edamame", "egg", "eggplant", "flour", "garlic", "ginger", "green bean",
+    "ham", "honey", "kale", "kimchi", "lemon", "lentil", "lettuce", "lime",
+    "mango", "mayonnaise", "milk", "mushroom", "mussel", "oats", "olive",
+    "olive oil", "onion", "paprika", "parsley", "pasta", "pea", "peach",
+    "peanut butter", "pear", "pork", "potato", "quinoa", "raspberry", "rice",
+    "salmon", "salsa", "sausage", "shrimp", "sour cream", "soy sauce",
+    "spinach", "strawberry", "sugar", "sweet potato", "tofu", "tomato",
+    "tortilla", "tuna", "turkey", "vinegar", "walnut", "white bean",
+    "whitefish", "yogurt", "zucchini",
+})
+
 # Canonical pantry staples that do not unfairly penalize recipe scores if omitted
 PANTRY_STAPLES = {
     "salt",
@@ -386,19 +404,8 @@ def ingredient_from_label(label: str) -> str | None:
     if any(keyword in cleaned for keyword in _CONTAINER_KEYWORDS) or cleaned in _NON_FOOD_EXCLUSIONS:
         return None
 
-    supported = {
-        "apple", "avocado", "banana", "bell pepper", "broccoli",
-        "carrot", "cauliflower", "cabbage", "cheese", "chicken",
-        "cucumber", "egg", "lemon", "lime", "lettuce", "milk",
-        "mushroom", "onion", "orange", "pear", "potato",
-        "spinach", "strawberry", "tomato", "yogurt",
-        "bread", "beef", "pork", "sausage", "pasta", "rice",
-        "squash", "zucchini", "pineapple", "corn", "garlic",
-        "beans", "parsley", "pomegranate", "fig", "artichoke"
-    }
-
     direct = normalize_ingredient(cleaned)
-    if direct in supported:
+    if direct in RECIPE_INGREDIENTS:
         return direct
 
     label_words = set(cleaned.split())
@@ -416,20 +423,10 @@ def ingredient_from_label(label: str) -> str | None:
         ({"butternut", "squash"}, "squash"),
         ({"spaghetti", "squash"}, "squash"),
         ({"acorn", "squash"}, "squash"),
-        ({"mashed", "potato"}, "potato"),
-        ({"cheeseburger"}, "cheese"),
-        ({"pizza"}, "cheese"),
         ({"rotisserie"}, "chicken"),
-        ({"potpie"}, "chicken"),
         ({"hen"}, "chicken"),
-        ({"meat", "loaf"}, "beef"),
-        ({"meatloaf"}, "beef"),
-        ({"hotdog"}, "sausage"),
-        ({"hot", "dog"}, "sausage"),
-        ({"carbonara"}, "pasta"),
         ({"guacamole"}, "avocado"),
-        ({"carton"}, "milk"),
-        ({"eggnog"}, "egg"),
+        ({"mashed", "potato"}, "potato"),
         ({"custard", "apple"}, "apple"),
         ({"pineapple"}, "pineapple"),
         ({"ananas"}, "pineapple"),
@@ -437,7 +434,7 @@ def ingredient_from_label(label: str) -> str | None:
         ({"fig"}, "fig"),
     )
     for tokens, ingredient in mappings:
-        if tokens.issubset(label_words):
+        if tokens.issubset(label_words) and ingredient in RECIPE_INGREDIENTS:
             return ingredient
 
     return None

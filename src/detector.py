@@ -6,9 +6,8 @@ The detector uses a two-stage pipeline that combines spatial object detection
 with single-label classification to maximise ingredient coverage:
 
 Stage 1 – Spatial Object Detector (Faster R-CNN + MobileNetV3-Large FPN)
-    Pretrained on COCO, which includes 12 food-relevant categories:
-    banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza,
-    donut, cake, bowl, bottle.
+    Pretrained on COCO, retaining only whole-produce labels that map cleanly
+    to recipe ingredients: banana, apple, orange, broccoli, and carrot.
 
     Outputs bounding boxes with normalised coordinates [ymin, xmin, ymax, xmax]
     so the UI can draw visual grounding overlays on the uploaded photo.
@@ -16,7 +15,7 @@ Stage 1 – Spatial Object Detector (Faster R-CNN + MobileNetV3-Large FPN)
 Stage 2 – Whole-Image Classifier (MobileNetV3-Small, ImageNet-1K)
     Supplements the detector for food classes that COCO does not label
     (e.g. tomato, egg, cheese, chicken, mushroom, potato, yogurt, etc.).
-    Only ImageNet labels with an explicit supported-ingredient mapping are used.
+    only ImageNet labels with an explicit recipe-vocabulary mapping are used.
 
 The two results are merged, deduplicated by canonical name, and filtered by
 the user-selected confidence threshold before being returned to the caller.
@@ -31,7 +30,7 @@ from typing import Any
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 
-from src.utils import ingredient_from_label, normalize_ingredient
+from src.utils import RECIPE_INGREDIENTS, ingredient_from_label, normalize_ingredient
 
 
 # ---------------------------------------------------------------------------
@@ -48,22 +47,16 @@ _CATEGORY_COLORS: dict[str, str] = {
 
 # COCO food labels that the Faster R-CNN model directly detects
 _COCO_FOOD_LABELS: set[str] = {
-    "banana", "apple", "sandwich", "orange", "broccoli",
-    "carrot", "hot dog", "pizza", "donut", "cake",
+    "banana", "apple", "orange", "broccoli", "carrot",
 }
 
 # COCO food label → canonical ingredient name
 _COCO_TO_INGREDIENT: dict[str, str] = {
     "banana": "banana",
     "apple": "apple",
-    "sandwich": "bread",
     "orange": "orange",
     "broccoli": "broccoli",
     "carrot": "carrot",
-    "hot dog": "sausage",
-    "pizza": "cheese",
-    "donut": "bread",
-    "cake": "flour",
 }
 
 # Default ingredient category for display coloring
@@ -192,6 +185,7 @@ class FoodDetector:
         self._torch: Any = None
         self._rcnn_error: str | None = None
         self._cls_error: str | None = None
+        self._segmentation_error: str | None = None
 
     # ------------------------------------------------------------------
     # Lazy model loaders
@@ -303,6 +297,8 @@ class FoodDetector:
                 if class_index < 1 or class_index > len(categories):
                     continue
                 ingredient = normalize_ingredient(categories[class_index - 1])
+                if ingredient not in RECIPE_INGREDIENTS:
+                    continue
                 source = "fine_tuned_detector"
             else:
                 label = categories[int(label_idx)]
@@ -355,6 +351,8 @@ class FoodDetector:
                 confidence_threshold=confidence_threshold,
                 top_k=top_k,
             ):
+                if ingredient not in RECIPE_INGREDIENTS:
+                    continue
                 category = _INGREDIENT_CATEGORY.get(ingredient, "other")
                 entities.append(
                     DetectedEntity(
@@ -379,8 +377,9 @@ class FoodDetector:
         categories = self._cls_weights.meta["categories"]
 
         entities: list[DetectedEntity] = []
+        effective_threshold = max(confidence_threshold, 0.25)
         for idx, score in zip(top_indices.tolist(), top_scores.tolist()):
-            if score < confidence_threshold:
+            if score < effective_threshold:
                 continue
             label = categories[idx]
             ingredient = ingredient_from_label(label)
@@ -440,8 +439,14 @@ class FoodDetector:
         This stage applies deterministic HSV and RGB chromatic segmentation to ground
         fresh tomatoes and leafy greens (parsley/spinach) with spatial bounding boxes.
         """
-        import numpy as np
-        from scipy.ndimage import binary_dilation, find_objects, label
+        try:
+            import numpy as np
+            from scipy.ndimage import binary_dilation, find_objects, label
+        except ImportError:
+            self._segmentation_error = (
+                "Color segmentation unavailable: install the project's NumPy and SciPy dependencies."
+            )
+            return []
 
         rgb_img = image.convert("RGB")
         arr = np.array(rgb_img)
@@ -611,9 +616,16 @@ class FoodDetector:
             annotated = self._annotate(image, merged)
 
         # Compose human-readable error note when both models failed
-        error: str | None = None
-        if self._rcnn_error and self._cls_error:
-            error = f"{self._rcnn_error} | {self._cls_error}"
+        errors = [
+            error
+            for error in (
+                self._rcnn_error,
+                self._cls_error,
+                self._segmentation_error,
+            )
+            if error
+        ]
+        error = " | ".join(errors) if errors and not merged else None
 
         return DetectionResult(
             entities=merged,
@@ -628,6 +640,7 @@ class FoodDetector:
         return {
             "detector": self._rcnn_error,
             "classifier": self._cls_error,
+            "segmentation": self._segmentation_error,
         }
 
     # ------------------------------------------------------------------
